@@ -36,12 +36,6 @@ pub struct AttackSession {
     pub score: u32,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct AttackCommand {
-    pub command: String,
-    pub args: Vec<String>,
-}
-
 pub struct AttackSimulator {
     scenarios: Vec<AttackScenario>,
 }

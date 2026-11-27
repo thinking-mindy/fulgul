@@ -92,7 +92,6 @@ const groups: NavGroup[] = [
       { path: '/attacks', label: 'Attack Lab', icon: SecurityIcon },
       { path: '/credentials', label: 'Credentials', icon: BoltIcon },
       { path: '/loot', label: 'Loot', icon: InventoryIcon },
-      { path: '/offensive', label: 'Overview', icon: GavelIcon },
     ],
   },
 ];

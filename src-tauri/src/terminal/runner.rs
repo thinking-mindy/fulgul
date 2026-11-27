@@ -1,4 +1,4 @@
-pub use crate::command::{run_shell, shell_async as shell_command};
+pub use crate::command::run_shell;
 
 /// Run a shell command silently via the Rust command module (no OS window).
 pub async fn run_command(command: &str, timeout_secs: u64) -> Result<String, String> {

@@ -1,5 +1,7 @@
 use crate::commands::{ScanResult, Vulnerability};
-use crate::command::{program, powershell_sync};
+use crate::command::program;
+#[cfg(target_os = "windows")]
+use crate::command::powershell_sync;
 use crate::scanner::checks::{generate_scan_id, make_vuln, vulns_from_open_ports};
 use crate::scanner::local_extra::run_extended_local_checks;
 use crate::scanner::probes::probe_open_ports;
@@ -34,6 +36,9 @@ pub async fn scan_local_machine() -> Result<ScanResult, String> {
 
     // Extended host checks (SUID, docker.sock, versions, NFS, etc.)
     vulnerabilities.extend(run_extended_local_checks().await);
+
+    #[cfg(target_os = "windows")]
+    vulnerabilities.extend(check_windows_baseline());
 
     // Check SSH configuration
     let ssh_issues = check_ssh_config().await;
@@ -119,7 +124,17 @@ async fn check_outdated_packages() -> Vec<Vulnerability> {
             .output()
         {
             if let Ok(stdout) = str::from_utf8(&output.stdout) {
-                let count = stdout.lines().filter(|l| l.contains("---")).count();
+                let mut past_header = false;
+                let mut count = 0usize;
+                for line in stdout.lines() {
+                    if line.contains("---") {
+                        past_header = true;
+                        continue;
+                    }
+                    if past_header && !line.trim().is_empty() {
+                        count += 1;
+                    }
+                }
                 if count > 0 {
                     vulns.push(Vulnerability {
                         id: generate_scan_id(),
@@ -320,6 +335,90 @@ async fn check_firewall_status() -> Vec<Vulnerability> {
     }
 
     vulns
+}
+
+#[cfg(target_os = "windows")]
+fn check_windows_baseline() -> Vec<Vulnerability> {
+    let mut vulns = Vec::new();
+    let now = chrono::Utc::now().to_rfc3339();
+
+    if let Some(value) = powershell_value("(Get-MpComputerStatus).RealTimeProtectionEnabled") {
+        if value.eq_ignore_ascii_case("False") {
+            vulns.push(Vulnerability {
+                id: generate_scan_id(),
+                title: "Defender real-time protection is off".to_string(),
+                description: "Microsoft Defender is not watching files as they run.".to_string(),
+                severity: "High".to_string(),
+                cve: None,
+                affected_systems: vec!["Local System".to_string()],
+                detected_at: now.clone(),
+                remediation: "Turn on real-time protection in Windows Security.".to_string(),
+            });
+        }
+    }
+
+    if let Some(value) = powershell_value("(Get-BitLockerVolume -MountPoint $env:SystemDrive).ProtectionStatus")
+    {
+        // 0 = Off, 1 = On, 2 = Unknown
+        if value.trim() == "0" {
+            vulns.push(Vulnerability {
+                id: generate_scan_id(),
+                title: "System drive is not encrypted".to_string(),
+                description: "BitLocker protection is off for the system drive.".to_string(),
+                severity: "High".to_string(),
+                cve: None,
+                affected_systems: vec!["Local System".to_string()],
+                detected_at: now.clone(),
+                remediation: "Turn on device encryption or BitLocker for the system drive.".to_string(),
+            });
+        }
+    }
+
+    if let Some(value) = powershell_value("(Get-LocalUser -Name Guest -ErrorAction SilentlyContinue).Enabled") {
+        if value.eq_ignore_ascii_case("True") {
+            vulns.push(Vulnerability {
+                id: generate_scan_id(),
+                title: "Guest account is enabled".to_string(),
+                description: "The built-in Guest account can sign in.".to_string(),
+                severity: "Medium".to_string(),
+                cve: None,
+                affected_systems: vec!["Local System".to_string()],
+                detected_at: now.clone(),
+                remediation: "Disable the Guest account in Local Users and Groups.".to_string(),
+            });
+        }
+    }
+
+    if let Some(value) = powershell_value("(Get-SmbServerConfiguration).EnableSMB1Protocol") {
+        if value.eq_ignore_ascii_case("True") {
+            vulns.push(Vulnerability {
+                id: generate_scan_id(),
+                title: "SMBv1 is enabled".to_string(),
+                description: "The server still allows the obsolete SMBv1 protocol.".to_string(),
+                severity: "High".to_string(),
+                cve: None,
+                affected_systems: vec!["Local System".to_string()],
+                detected_at: now,
+                remediation: "Disable SMBv1 with Set-SmbServerConfiguration -EnableSMB1Protocol $false.".to_string(),
+            });
+        }
+    }
+
+    vulns
+}
+
+#[cfg(target_os = "windows")]
+fn powershell_value(script: &str) -> Option<String> {
+    let output = powershell_sync(script).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = str::from_utf8(&output.stdout).ok()?.trim().to_string();
+    if text.is_empty() {
+        None
+    } else {
+        Some(text)
+    }
 }
 
 async fn get_open_ports() -> Result<Vec<u16>, String> {

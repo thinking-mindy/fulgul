@@ -19,9 +19,8 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import WarningIcon from '@mui/icons-material/Warning';
 import ScanIcon from '@mui/icons-material/Scanner';
 import BuildIcon from '@mui/icons-material/Build';
-import GavelIcon from '@mui/icons-material/Gavel';
 import ShieldIcon from '@mui/icons-material/Shield';
-import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh';
+import LanIcon from '@mui/icons-material/Lan';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import NorthEastIcon from '@mui/icons-material/NorthEast';
@@ -66,28 +65,28 @@ export default function Dashboard() {
 
   const modules = [
     {
-      title: 'Offensive Hub',
-      description: 'Attack labs and flag capture on authorized targets.',
-      icon: <GavelIcon fontSize="small" />,
-      path: '/offensive',
-    },
-    {
-      title: 'Defensive Hub',
-      description: 'Scan, triage, and track security posture.',
+      title: 'Check this PC',
+      description: 'Silent local scan of the firewall, updates, accounts, and listening ports.',
       icon: <ShieldIcon fontSize="small" />,
-      path: '/defensive',
+      path: '/scan-local',
     },
     {
-      title: 'Harden Systems',
-      description: 'Guided hardening with clear impact notes.',
+      title: 'Check a host',
+      description: 'Probe a system you are allowed to test. Nothing is invented.',
+      icon: <LanIcon fontSize="small" />,
+      path: '/scan-remote',
+    },
+    {
+      title: 'Harden',
+      description: 'Apply a fix in the background. No command window opens.',
       icon: <BuildIcon fontSize="small" />,
       path: '/hardening',
     },
     {
-      title: 'Auto Response',
-      description: 'Patch, quarantine, and notification rules.',
-      icon: <AutoFixHighIcon fontSize="small" />,
-      path: '/response',
+      title: 'Findings',
+      description: 'Work the issues the last real scan recorded.',
+      icon: <BugReportIcon fontSize="small" />,
+      path: '/vulnerabilities',
     },
   ];
 
@@ -166,7 +165,7 @@ export default function Dashboard() {
             Security posture
           </Typography>
           <Typography variant="body1" color="text.secondary" sx={{ maxWidth: 440, lineHeight: 1.65 }}>
-            Scan, harden, and respond from one calm workspace.
+            Check this computer, test a host you are allowed to assess, then harden what is actually open.
           </Typography>
         </Box>
         <Stack direction="row" spacing={1} alignItems="center">

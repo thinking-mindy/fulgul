@@ -37,7 +37,7 @@ pub async fn recon_dns(domain: &str) -> Result<ReconResult, String> {
 
     let start = Instant::now();
     let mut findings = Vec::new();
-    let mut raw = String::new();
+    let raw;
 
     if command_exists("dig").await {
         let a = run_timed_shell(&format!("dig +short A {target}"), 15).await.unwrap_or_default();

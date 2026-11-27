@@ -1,19 +1,5 @@
 // Tauri command types for type-safe communication
 
-export interface AttackSimulationResult {
-  id: string;
-  timestamp: string;
-  attackType: string;
-  status: 'success' | 'failed' | 'blocked';
-  riskScore: number;
-  logs: string[];
-  metrics: {
-    duration: number;
-    attempts: number;
-    blocked: number;
-  };
-}
-
 export interface HardeningTask {
   id: string;
   name: string;

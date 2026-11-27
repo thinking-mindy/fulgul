@@ -1,28 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-
-// Attack Simulation Types
-#[derive(Debug, Serialize, Deserialize)]
-pub struct AttackSimulationResult {
-    pub id: String,
-    pub timestamp: String,
-    #[serde(rename = "attackType")]
-    pub attack_type: String,
-    pub status: String,
-    #[serde(rename = "riskScore")]
-    pub risk_score: u32,
-    pub logs: Vec<String>,
-    pub metrics: AttackMetrics,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct AttackMetrics {
-    pub duration: u64,
-    pub attempts: u32,
-    pub blocked: u32,
-}
-
 // Re-export HardeningTask from hardening module
 pub use crate::hardening::tasks::HardeningTask;
 
@@ -85,57 +63,6 @@ pub struct ScanResult {
 // Tauri Commands
 
 #[tauri::command]
-pub async fn simulate_attack() -> Result<AttackSimulationResult, String> {
-    // Simulate attack processing delay
-    tokio::time::sleep(tokio::time::Duration::from_millis(1500)).await;
-
-    let attack_types = vec![
-        "SQL Injection",
-        "XSS Attack",
-        "DDoS Attempt",
-        "Brute Force",
-        "Malware Injection",
-    ];
-    use rand::Rng;
-    let mut rng = rand::thread_rng();
-    
-    let attack_type = attack_types[rng.gen_range(0..attack_types.len())];
-
-    let statuses = vec!["success", "blocked", "failed"];
-    let status = statuses[rng.gen_range(0..statuses.len())];
-
-    let risk_score = rng.gen_range(0..100);
-    let attempts = 10 + rng.gen_range(0..50);
-    let blocked = if status == "blocked" {
-        attempts
-    } else {
-        attempts / 2
-    };
-
-    let logs = vec![
-        format!("[{}] Attack simulation started", get_timestamp()),
-        format!("[{}] Scanning for vulnerabilities...", get_timestamp()),
-        format!("[{}] Detected {} attack attempts", get_timestamp(), attempts),
-        format!("[{}] Blocked {} attempts", get_timestamp(), blocked),
-        format!("[{}] Attack simulation completed", get_timestamp()),
-    ];
-
-    Ok(AttackSimulationResult {
-        id: generate_id(),
-        timestamp: get_timestamp(),
-        attack_type: attack_type.to_string(),
-        status: status.to_string(),
-        risk_score,
-        logs,
-        metrics: AttackMetrics {
-            duration: 1500,
-            attempts,
-            blocked,
-        },
-    })
-}
-
-#[tauri::command]
 pub async fn get_hardening_tasks() -> Result<Vec<HardeningTask>, String> {
     // Get all applicable tasks and check their status
     let tasks = crate::hardening::detector::check_all_tasks().await;
@@ -166,71 +93,6 @@ pub async fn get_hardening_task_details(task_id: String) -> Result<HardeningTask
     let task = tasks.iter().find(|t| t.id == task_id)
         .ok_or_else(|| "Task not found".to_string())?;
     Ok(task.clone())
-}
-
-#[tauri::command]
-pub async fn scan_vulnerabilities() -> Result<Vec<Vulnerability>, String> {
-    // Simulate scanning delay
-    tokio::time::sleep(tokio::time::Duration::from_millis(2000)).await;
-
-    let vulnerabilities = vec![
-        Vulnerability {
-            id: generate_id(),
-            title: "OpenSSL Buffer Overflow (CVE-2023-1234)".to_string(),
-            description: "A buffer overflow vulnerability in OpenSSL could allow remote code execution.".to_string(),
-            severity: "critical".to_string(),
-            cve: Some("CVE-2023-1234".to_string()),
-            affected_systems: vec![
-                "Server-01".to_string(),
-                "Server-02".to_string(),
-                "Server-03".to_string(),
-            ],
-            detected_at: get_timestamp(),
-            remediation: "Update OpenSSL to version 3.0.8 or later".to_string(),
-        },
-        Vulnerability {
-            id: generate_id(),
-            title: "Weak SSH Key Exchange".to_string(),
-            description: "SSH server is using weak key exchange algorithms.".to_string(),
-            severity: "high".to_string(),
-            cve: None,
-            affected_systems: vec!["Server-01".to_string()],
-            detected_at: get_timestamp(),
-            remediation: "Disable weak algorithms in SSH config".to_string(),
-        },
-        Vulnerability {
-            id: generate_id(),
-            title: "Outdated PHP Version".to_string(),
-            description: "PHP version 7.4 is no longer supported and may contain security vulnerabilities.".to_string(),
-            severity: "medium".to_string(),
-            cve: None,
-            affected_systems: vec!["Web-Server-01".to_string()],
-            detected_at: get_timestamp(),
-            remediation: "Upgrade to PHP 8.2 or later".to_string(),
-        },
-        Vulnerability {
-            id: generate_id(),
-            title: "Missing Security Headers".to_string(),
-            description: "Web application is missing important security headers like CSP and HSTS.".to_string(),
-            severity: "medium".to_string(),
-            cve: None,
-            affected_systems: vec!["Web-Server-01".to_string(), "Web-Server-02".to_string()],
-            detected_at: get_timestamp(),
-            remediation: "Configure security headers in web server config".to_string(),
-        },
-        Vulnerability {
-            id: generate_id(),
-            title: "Weak Password Policy".to_string(),
-            description: "System allows weak passwords that are easily guessable.".to_string(),
-            severity: "low".to_string(),
-            cve: None,
-            affected_systems: vec!["All Systems".to_string()],
-            detected_at: get_timestamp(),
-            remediation: "Enforce strong password policy with minimum requirements".to_string(),
-        },
-    ];
-
-    Ok(vulnerabilities)
 }
 
 fn severity_rank(severity: &str) -> u8 {
@@ -276,7 +138,7 @@ async fn process_auto_response(scan: &ScanResult) -> Result<(), String> {
                 target: vuln.title.clone(),
                 status: "pending".to_string(),
                 details: format!(
-                    "Quarantine recommended for {} — severity {}",
+                    "Review {} ({}) — Fulgul does not change the host automatically",
                     vuln.title, vuln.severity
                 ),
             })
@@ -290,10 +152,7 @@ async fn process_auto_response(scan: &ScanResult) -> Result<(), String> {
                 action: "patch".to_string(),
                 target: vuln.title.clone(),
                 status: "pending".to_string(),
-                details: format!(
-                    "Auto-patch queued (delay {}s): {}",
-                    settings.patch_delay, vuln.remediation
-                ),
+                details: format!("Suggested fix to review: {}", vuln.remediation),
             })
             .await?;
         }

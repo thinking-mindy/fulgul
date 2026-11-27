@@ -7,7 +7,6 @@ import {
   Typography,
   Switch,
   FormControlLabel,
-  Slider,
   FormControl,
   InputLabel,
   Select,
@@ -111,7 +110,7 @@ export default function ResponsePage() {
       <PageHeader
         eyebrow="Respond"
         title="Auto response"
-        subtitle="Patch, quarantine, and notify when scans find issues."
+        subtitle="After a real scan, record an alert or a review item. Fulgul does not change the computer by itself."
         actions={
           <Button
             variant="contained"
@@ -134,7 +133,7 @@ export default function ResponsePage() {
       <Grid container spacing={2.5}>
         <Grid size={{ xs: 12, md: 6 }}>
           <Panel>
-            <SectionLabel>Auto-patch</SectionLabel>
+            <SectionLabel>Fix review</SectionLabel>
             <FormControlLabel
               control={
                 <Switch
@@ -142,34 +141,18 @@ export default function ResponsePage() {
                   onChange={(e) => setSettings({ ...settings, autoPatch: e.target.checked })}
                 />
               }
-              label="Enable auto-patch"
+              label="Flag high findings with their suggested fix"
               sx={{ mb: 1 }}
             />
-            {settings.autoPatch && (
-              <Box sx={{ mt: 2, px: 1 }}>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-                  Patch delay: {settings.patchDelay}s
-                </Typography>
-                <Slider
-                  value={settings.patchDelay}
-                  onChange={(_, value) => setSettings({ ...settings, patchDelay: value as number })}
-                  min={0}
-                  max={300}
-                  step={10}
-                  marks={[
-                    { value: 0, label: '0s' },
-                    { value: 150, label: '150s' },
-                    { value: 300, label: '300s' },
-                  ]}
-                />
-              </Box>
-            )}
+            <Typography variant="caption" color="text.secondary">
+              This adds a review item. It does not install patches.
+            </Typography>
           </Panel>
         </Grid>
 
         <Grid size={{ xs: 12, md: 6 }}>
           <Panel>
-            <SectionLabel>Auto-quarantine</SectionLabel>
+            <SectionLabel>Review queue</SectionLabel>
             <FormControlLabel
               control={
                 <Switch
@@ -177,7 +160,7 @@ export default function ResponsePage() {
                   onChange={(e) => setSettings({ ...settings, autoQuarantine: e.target.checked })}
                 />
               }
-              label="Enable auto-quarantine"
+              label="Queue severe findings for a person to review"
               sx={{ mb: 1 }}
             />
             {settings.autoQuarantine && (

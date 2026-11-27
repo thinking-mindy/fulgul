@@ -30,9 +30,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            simulate_attack,
             get_hardening_tasks,
-            scan_vulnerabilities,
             get_auto_response_settings,
             update_auto_response_settings,
             get_response_activities,

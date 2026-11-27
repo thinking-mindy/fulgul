@@ -7,7 +7,6 @@ use tokio::sync::Mutex;
 
 #[derive(Debug, Clone)]
 pub struct TerminalSession {
-    pub id: String,
     pub command: String,
     pub output: Vec<String>,
     pub status: String,
@@ -46,7 +45,6 @@ pub async fn start_session(
     SESSIONS.lock().await.insert(
         session_id.clone(),
         TerminalSession {
-            id: session_id.clone(),
             command: command.clone(),
             output: Vec::new(),
             status: "running".to_string(),

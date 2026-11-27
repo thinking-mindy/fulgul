@@ -8,11 +8,19 @@ use tokio::time::{timeout, Duration};
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// Keep Ctrl+C in the GUI from killing the child. This is not CREATE_NEW_CONSOLE.
+#[cfg(windows)]
+const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+
+#[cfg(windows)]
+fn silent_flags() -> u32 {
+    CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+}
 
 #[cfg(windows)]
 fn hide_sync(cmd: &mut SyncCommand) {
     use std::os::windows::process::CommandExt;
-    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd.creation_flags(silent_flags());
 }
 
 #[cfg(not(windows))]
@@ -21,7 +29,7 @@ fn hide_sync(_cmd: &mut SyncCommand) {}
 #[cfg(windows)]
 fn hide_async(cmd: &mut AsyncCommand) {
     use std::os::windows::process::CommandExt;
-    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd.creation_flags(silent_flags());
 }
 
 #[cfg(not(windows))]
@@ -54,10 +62,13 @@ pub fn powershell_sync(script: &str) -> SyncCommand {
     {
         let mut cmd = program("powershell");
         cmd.args([
+            "-NoLogo",
             "-NoProfile",
             "-NonInteractive",
             "-WindowStyle",
             "Hidden",
+            "-ExecutionPolicy",
+            "Bypass",
             "-Command",
             script,
         ]);
@@ -69,13 +80,23 @@ pub fn powershell_sync(script: &str) -> SyncCommand {
     }
 }
 
+/// `/D` skips cmd AutoRun, which is a common reason a visible console still appears.
+fn windows_cmd_args(command: &str) -> Vec<String> {
+    vec![
+        "/D".to_string(),
+        "/Q".to_string(),
+        "/C".to_string(),
+        command.trim().to_string(),
+    ]
+}
+
 /// Run a shell one-liner silently (sync).
 pub fn shell_sync(command: &str) -> SyncCommand {
     let trimmed = command.trim();
     #[cfg(target_os = "windows")]
     let mut cmd = SyncCommand::new("cmd");
     #[cfg(target_os = "windows")]
-    cmd.args(["/C", trimmed]);
+    cmd.args(windows_cmd_args(trimmed));
 
     #[cfg(not(target_os = "windows"))]
     let mut cmd = {
@@ -88,14 +109,6 @@ pub fn shell_sync(command: &str) -> SyncCommand {
     cmd
 }
 
-/// Run a shell command silently (sync) and return combined output.
-pub fn run_shell_sync(command: &str) -> Result<String, String> {
-    let output = shell_sync(command)
-        .output()
-        .map_err(|e| format!("Failed to run command: {e}"))?;
-    Ok(format_output(&output))
-}
-
 /// Build an async shell command with piped I/O and no visible window.
 pub fn shell_async(command: &str) -> AsyncCommand {
     let trimmed = command.trim();
@@ -103,7 +116,7 @@ pub fn shell_async(command: &str) -> AsyncCommand {
     #[cfg(target_os = "windows")]
     let mut cmd = {
         let mut c = AsyncCommand::new("cmd");
-        c.arg("/C").arg(trimmed);
+        c.args(windows_cmd_args(trimmed));
         c
     };
 
@@ -141,6 +154,17 @@ fn format_output(out: &Output) -> String {
         combined.push_str(&format!("\n(exit code {code})"));
     }
     combined
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn windows_cmd_does_not_request_a_visible_console() {
+        let args = super::windows_cmd_args("hostname");
+        assert_eq!(&args[..3], ["/D", "/Q", "/C"]);
+        assert!(!args.iter().any(|arg| arg.eq_ignore_ascii_case("start")));
+        assert!(!args.iter().any(|arg| arg.contains("CREATE_NEW_CONSOLE")));
+    }
 }
 
 /// Run a shell command silently (async) with timeout; returns captured output.

@@ -77,14 +77,20 @@ fn restrict(path: &Path, is_dir: bool) -> Result<(), String> {
         } else {
             format!("{user}:F")
         };
-        let status = std::process::Command::new("icacls")
+        let mut icacls = std::process::Command::new("icacls");
+        icacls
             .arg(path)
             .args(["/inheritance:r", "/grant:r"])
             .arg(grant)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
+            .stderr(std::process::Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            icacls.creation_flags(0x0800_0000);
+        }
+        let status = icacls.status()
             .map_err(|err| format!("failed to run icacls on {}: {err}", path.display()))?;
         if status.success() {
             Ok(())

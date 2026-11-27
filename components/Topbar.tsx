@@ -47,14 +47,12 @@ const pageTitles: Record<string, string> = {
   '/hardening': 'Harden',
   '/response': 'Response',
   '/reports': 'Reports',
-  '/defensive': 'Defensive Hub',
   '/engagement': 'Engagement',
   '/recon': 'Recon',
   '/enumerate': 'Enumerate',
   '/attacks': 'Attack Lab',
   '/credentials': 'Credentials',
   '/loot': 'Loot',
-  '/offensive': 'Offensive Hub',
   '/support': 'Support',
 };
 
