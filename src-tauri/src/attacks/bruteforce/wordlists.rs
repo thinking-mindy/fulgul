@@ -17,7 +17,7 @@ pub async fn wordlists_dir() -> Result<PathBuf, String> {
     let dir = crate::storage::json_storage::get_storage_dir()
         .await?
         .join("wordlists");
-    fs::create_dir_all(&dir)
+    crate::storage::secure::ensure_private_dir(&dir)
         .await
         .map_err(|e| format!("Failed to create wordlists dir: {e}"))?;
     Ok(dir)
@@ -46,9 +46,16 @@ async fn copy_bundled_wordlist(source: &Path, dest: &Path) -> Result<(), String>
             return Ok(());
         }
     }
+    if crate::storage::secure::is_symlink(dest) {
+        return Err(format!(
+            "refusing to install wordlist through a symlink: {}",
+            dest.display()
+        ));
+    }
     fs::copy(source, dest)
         .await
         .map_err(|e| format!("Failed to install bundled wordlist: {e}"))?;
+    crate::storage::secure::tighten_file(dest).await?;
     Ok(())
 }
 
@@ -105,7 +112,7 @@ pub async fn ensure_builtin_wordlists() -> Result<(), String> {
     for (name, content) in builtins {
         let path = dir.join(name);
         if !path.exists() {
-            fs::write(&path, content)
+            crate::storage::secure::write_private(&path, content)
                 .await
                 .map_err(|e| format!("Failed to write builtin wordlist: {e}"))?;
         }
@@ -153,7 +160,7 @@ pub async fn save_wordlist(name: &str, content: &str) -> Result<WordlistInfo, St
     };
     let path = wordlists_dir().await?.join(&filename);
     let normalized = lines.join("\n") + "\n";
-    fs::write(&path, &normalized)
+    crate::storage::secure::write_private(&path, &normalized)
         .await
         .map_err(|e| format!("Failed to save wordlist: {e}"))?;
 
@@ -191,7 +198,7 @@ pub async fn list_wordlists() -> Result<Vec<WordlistInfo>, String> {
 }
 
 async fn stat_wordlist(path: &PathBuf, name: &str, builtin: bool) -> Result<WordlistInfo, String> {
-    let content = fs::read_to_string(path)
+    let content = crate::storage::secure::read_private(path)
         .await
         .map_err(|e| format!("Failed to read wordlist: {e}"))?;
     let line_count = content.lines().filter(|l| !l.trim().is_empty()).count();
@@ -211,10 +218,13 @@ async fn stat_wordlist(path: &PathBuf, name: &str, builtin: bool) -> Result<Word
 pub async fn load_wordlist_lines(id: &str) -> Result<Vec<String>, String> {
     let safe = sanitize_name(id);
     let path = wordlists_dir().await?.join(&safe);
-    if !path.exists() {
+    if crate::storage::secure::is_symlink(&path) {
+        return Err(format!("refusing symlink wordlist: {}", path.display()));
+    }
+    if !crate::storage::secure::is_regular_file(&path) {
         return Err(format!("Wordlist not found: {id}"));
     }
-    let content = fs::read_to_string(&path)
+    let content = crate::storage::secure::read_private(&path)
         .await
         .map_err(|e| format!("Failed to read wordlist: {e}"))?;
     Ok(content

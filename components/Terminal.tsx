@@ -32,6 +32,10 @@ interface CommandOutput {
   command: string;
 }
 
+function commandNeedsElevation(command: string): boolean {
+  return /(^|&&|\|\||[|;&\n])\s*(?:\/\S+\/)?sudo(?=\s|$)/.test(command);
+}
+
 export default function Terminal({ command, onComplete, onClose }: TerminalProps) {
   const [output, setOutput] = useState<string[]>([]);
   const [password, setPassword] = useState('');
@@ -45,11 +49,9 @@ export default function Terminal({ command, onComplete, onClose }: TerminalProps
   const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
-    // Check if command requires sudo
-    const requiresSudo = command.includes('sudo');
-    if (requiresSudo) {
+    if (commandNeedsElevation(command)) {
       setWaitingForPassword(true);
-      addOutput('Command requires sudo privileges. Please enter your password:', false);
+      addOutput('This command uses sudo. Enter your password to continue.', false);
     } else {
       executeCommand();
     }
@@ -116,19 +118,18 @@ export default function Terminal({ command, onComplete, onClose }: TerminalProps
     }
   };
 
-  const executeCommand = async () => {
+  const executeCommand = async (secret?: string) => {
     setExecuting(true);
     setError(null);
     setOutput([]);
     setLastOutputLength(0);
     addOutput(`$ ${command}`, false);
-    addOutput('', false); // Empty line for spacing
+    addOutput('', false);
 
     try {
-      // Start command execution
       const sessionId = await invoke<string>('start_command_execution', {
         command,
-        password: command.includes('sudo') && password ? password : null,
+        password: secret && commandNeedsElevation(command) ? secret : null,
       });
 
       setSessionId(sessionId);
@@ -160,12 +161,15 @@ export default function Terminal({ command, onComplete, onClose }: TerminalProps
   };
 
   const handlePasswordSubmit = () => {
-    if (!password.trim()) {
-      setError('Please enter a password');
+    if (!password) {
+      setError('Enter your password');
       return;
     }
+    const secret = password;
+    setPassword('');
+    setShowPassword(false);
     setWaitingForPassword(false);
-    executeCommand();
+    executeCommand(secret);
   };
 
   const handleKeyPress = (e: React.KeyboardEvent) => {
@@ -189,10 +193,15 @@ export default function Terminal({ command, onComplete, onClose }: TerminalProps
         flexDirection: 'column',
       }}
     >
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-        <Typography variant="h6" sx={{ fontWeight: 600, fontFamily: 'monospace' }}>
-          Interactive Terminal
-        </Typography>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, gap: 1 }}>
+        <Box>
+          <Typography variant="h6" sx={{ fontWeight: 600 }}>
+            Privileged terminal
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            Sudo passwords stay on standard input and off the command line.
+          </Typography>
+        </Box>
         {onClose && (
           <Button size="small" onClick={onClose}>
             Close
@@ -231,8 +240,8 @@ export default function Terminal({ command, onComplete, onClose }: TerminalProps
         sx={{
           p: 1.5,
           mb: 2,
-          bgcolor: '#1e1e1e',
-          color: '#d4d4d4',
+          bgcolor: 'hsl(222, 32%, 6%)',
+          color: 'hsl(220, 18%, 92%)',
           fontFamily: 'monospace',
           fontSize: '0.8rem',
           flexGrow: 1,
@@ -241,11 +250,11 @@ export default function Terminal({ command, onComplete, onClose }: TerminalProps
           '&::-webkit-scrollbar': {
             width: '8px',
           },
-          '&::-webkit-scrollbar-track': {
-            background: '#2d2d2d',
+            '&::-webkit-scrollbar-track': {
+            background: 'transparent',
           },
           '&::-webkit-scrollbar-thumb': {
-            background: '#555',
+            background: 'hsla(145, 50%, 40%, 0.45)',
             borderRadius: '4px',
           },
         }}
@@ -265,12 +274,12 @@ export default function Terminal({ command, onComplete, onClose }: TerminalProps
               sx={{
                 fontFamily: 'monospace',
                 color: isError
-                  ? '#f48771'
+                  ? '#ff8b7a'
                   : isSuccess
-                  ? '#4ec9b0'
+                  ? '#7dcea0'
                   : line.startsWith('$')
-                  ? '#569cd6'
-                  : '#d4d4d4',
+                  ? '#7ee0a8'
+                  : 'hsl(220, 18%, 90%)',
                 whiteSpace: 'pre-wrap',
                 wordBreak: 'break-word',
                 lineHeight: 1.5,
@@ -282,8 +291,8 @@ export default function Terminal({ command, onComplete, onClose }: TerminalProps
         })}
         {executing && (
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1 }}>
-            <CircularProgress size={12} sx={{ color: '#4ec9b0' }} />
-            <Typography variant="body2" sx={{ color: '#4ec9b0', fontFamily: 'monospace' }}>
+            <CircularProgress size={12} sx={{ color: 'primary.light' }} />
+            <Typography variant="body2" sx={{ color: 'primary.light', fontFamily: 'monospace' }}>
               Executing...
             </Typography>
           </Box>
@@ -294,8 +303,8 @@ export default function Terminal({ command, onComplete, onClose }: TerminalProps
       {/* Password Input */}
       {waitingForPassword && (
         <Box sx={{ mb: 2 }}>
-          <Alert severity="warning" sx={{ mb: 2 }}>
-            This command requires administrator privileges. Enter your password to continue.
+          <Alert severity="info" sx={{ mb: 2 }}>
+            Fulgul writes this password only to sudo&apos;s standard input, then wipes it. It is not placed in the command line, logs, or process arguments.
           </Alert>
           <TextField
             fullWidth
@@ -305,6 +314,8 @@ export default function Terminal({ command, onComplete, onClose }: TerminalProps
             onChange={(e) => setPassword(e.target.value)}
             onKeyPress={handleKeyPress}
             disabled={executing}
+            autoComplete="off"
+            spellCheck={false}
             InputProps={{
               startAdornment: (
                 <InputAdornment position="start">
@@ -323,13 +334,13 @@ export default function Terminal({ command, onComplete, onClose }: TerminalProps
                 </InputAdornment>
               ),
             }}
-            helperText="Your password will be used to execute the command with sudo privileges"
+            helperText="Used once for sudo -S. Quotes and spaces in the password are sent as-is."
           />
           <Stack direction="row" spacing={2} sx={{ mt: 2 }}>
             <Button
               variant="contained"
               onClick={handlePasswordSubmit}
-              disabled={!password.trim() || executing}
+              disabled={!password || executing}
               startIcon={<SendIcon />}
             >
               Execute

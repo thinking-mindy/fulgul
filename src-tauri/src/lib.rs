@@ -22,9 +22,10 @@ pub fn run() {
             if let Ok(resource_dir) = app.path().resource_dir() {
                 sources.push(resource_dir.join("wordlists"));
             }
-            tauri::async_runtime::block_on(
-                attacks::bruteforce::wordlists::install_bundled_wordlists(&sources),
-            )
+            tauri::async_runtime::block_on(async {
+                storage::loot::migrate_legacy_index().await?;
+                attacks::bruteforce::wordlists::install_bundled_wordlists(&sources).await
+            })
             .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
             Ok(())
         })

@@ -2,7 +2,6 @@ use crate::commands::ScanResult;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use tokio::fs;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -70,7 +69,7 @@ pub async fn load_workspace() -> Result<DefenseWorkspace, String> {
     if !path.exists() {
         return Ok(DefenseWorkspace::default());
     }
-    let content = fs::read_to_string(&path)
+    let content = crate::storage::secure::read_private(&path)
         .await
         .map_err(|e| format!("Failed to read defense workspace: {e}"))?;
     serde_json::from_str(&content).map_err(|e| format!("Failed to parse defense workspace: {e}"))
@@ -80,7 +79,7 @@ pub async fn save_workspace(workspace: &DefenseWorkspace) -> Result<(), String> 
     let path = workspace_path().await?;
     let content = serde_json::to_string_pretty(workspace)
         .map_err(|e| format!("Failed to serialize defense workspace: {e}"))?;
-    fs::write(&path, content)
+    crate::storage::secure::write_private(&path, &content)
         .await
         .map_err(|e| format!("Failed to write defense workspace: {e}"))
 }
@@ -107,7 +106,8 @@ pub async fn set_primary_asset(asset: String) -> Result<DefenseWorkspace, String
 
 pub async fn set_phase_status(phase: &str, status: &str) -> Result<DefenseWorkspace, String> {
     let mut ws = get_workspace().await?;
-    ws.phase_status.insert(phase.to_string(), status.to_string());
+    ws.phase_status
+        .insert(phase.to_string(), status.to_string());
     update_workspace(ws).await
 }
 
@@ -143,7 +143,10 @@ pub async fn add_or_update_asset(
     let mut ws = get_workspace().await?;
 
     if let Some(existing) = ws.assets.iter_mut().find(|a| {
-        a.hostname == hostname || ip.as_ref().is_some_and(|i| a.ip.as_deref() == Some(i.as_str()))
+        a.hostname == hostname
+            || ip
+                .as_ref()
+                .is_some_and(|i| a.ip.as_deref() == Some(i.as_str()))
     }) {
         existing.last_score = last_score.or(existing.last_score);
         existing.open_ports = open_ports;
@@ -187,7 +190,10 @@ pub async fn add_or_update_asset(
 pub async fn ingest_scan(scan: &ScanResult, remote: bool) -> Result<(), String> {
     let _ = set_phase_status("discovery", "active").await;
     let host = if remote {
-        scan.os.strip_prefix("Remote: ").unwrap_or(&scan.os).to_string()
+        scan.os
+            .strip_prefix("Remote: ")
+            .unwrap_or(&scan.os)
+            .to_string()
     } else {
         "localhost".to_string()
     };
@@ -277,11 +283,15 @@ pub async fn sync_engagement(engagement_id: Option<String>) -> Result<DefenseWor
 
 pub async fn get_pipeline_summary() -> Result<DefensePipelineSummary, String> {
     let ws = get_workspace().await?;
-    let history = crate::storage::json_storage::load_scan_history().await.unwrap_or_default();
+    let history = crate::storage::json_storage::load_scan_history()
+        .await
+        .unwrap_or_default();
     let all_vulns = crate::storage::json_storage::get_all_vulnerabilities()
         .await
         .unwrap_or_default();
-    let reports = crate::storage::reports::list_reports().await.unwrap_or_default();
+    let reports = crate::storage::reports::list_reports()
+        .await
+        .unwrap_or_default();
     let response = crate::storage::json_storage::load_response_activities()
         .await
         .unwrap_or_default();
@@ -323,11 +333,8 @@ pub async fn get_pipeline_summary() -> Result<DefensePipelineSummary, String> {
     *phase_counts.entry("scope".to_string()).or_insert(0) += ws.protected_networks.len() as u32;
     *phase_counts.entry("discovery".to_string()).or_insert(0) += history.len() as u32;
     *phase_counts.entry("assessment".to_string()).or_insert(0) += all_vulns.len() as u32;
-    *phase_counts.entry("analysis".to_string()).or_insert(0) += if history.len() > 1 {
-        1
-    } else {
-        0
-    };
+    *phase_counts.entry("analysis".to_string()).or_insert(0) +=
+        if history.len() > 1 { 1 } else { 0 };
     *phase_counts.entry("hardening".to_string()).or_insert(0) += pending_hardening;
     *phase_counts.entry("response".to_string()).or_insert(0) += response.len() as u32;
     *phase_counts.entry("reporting".to_string()).or_insert(0) += reports.len() as u32;

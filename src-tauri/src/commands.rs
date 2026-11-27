@@ -1266,20 +1266,14 @@ pub async fn run_enum_service_banner(
 #[tauri::command]
 pub async fn start_command_execution(
     command: String,
-    password: Option<String>,
+    mut password: Option<String>,
 ) -> Result<String, String> {
-    let final_command = if command.contains("sudo") && password.is_some() {
-        let pwd = password.unwrap();
-        format!(
-            "echo '{}' | sudo -S {}",
-            pwd,
-            command.replace("sudo", "").trim()
-        )
-    } else {
-        command.clone()
-    };
-
-    crate::terminal::session::start_session(command, final_command).await
+    let planned = crate::command::elevate::plan_invocation(&command, password.as_deref());
+    if let Some(secret) = password.as_mut() {
+        <String as zeroize::Zeroize>::zeroize(secret);
+    }
+    let invocation = planned?;
+    crate::terminal::session::start_session(command, invocation).await
 }
 
 #[tauri::command]

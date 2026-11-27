@@ -29,7 +29,7 @@ async fn activities_dir() -> Result<PathBuf, String> {
     let dir = crate::storage::json_storage::get_storage_dir()
         .await?
         .join("activities");
-    fs::create_dir_all(&dir)
+    crate::storage::secure::ensure_private_dir(&dir)
         .await
         .map_err(|e| format!("Failed to create activities directory: {e}"))?;
     Ok(dir)
@@ -50,7 +50,7 @@ async fn load_index() -> Result<Vec<PentestActivity>, String> {
     if !path.exists() {
         return Ok(Vec::new());
     }
-    let content = fs::read_to_string(&path)
+    let content = crate::storage::secure::read_private(&path)
         .await
         .map_err(|e| format!("Failed to read activity index: {e}"))?;
     if content.trim().is_empty() {
@@ -63,7 +63,7 @@ async fn save_index(activities: &[PentestActivity]) -> Result<(), String> {
     let path = index_path().await?;
     let content = serde_json::to_string_pretty(activities)
         .map_err(|e| format!("Failed to serialize activities: {e}"))?;
-    fs::write(&path, content)
+    crate::storage::secure::write_private(&path, &content)
         .await
         .map_err(|e| format!("Failed to write activity index: {e}"))
 }
@@ -73,7 +73,7 @@ async fn save_activity_file(activity: &PentestActivity) -> Result<(), String> {
     let path = dir.join(format!("{}.json", activity.id));
     let content = serde_json::to_string_pretty(activity)
         .map_err(|e| format!("Failed to serialize activity: {e}"))?;
-    fs::write(&path, content)
+    crate::storage::secure::write_private(&path, &content)
         .await
         .map_err(|e| format!("Failed to write activity file: {e}"))
 }
@@ -143,7 +143,7 @@ pub async fn get_activity(id: &str) -> Result<PentestActivity, String> {
     if !path.exists() {
         return Err("Activity not found".to_string());
     }
-    let content = fs::read_to_string(&path)
+    let content = crate::storage::secure::read_private(&path)
         .await
         .map_err(|e| format!("Failed to read activity: {e}"))?;
     serde_json::from_str(&content).map_err(|e| format!("Failed to parse activity: {e}"))
@@ -249,7 +249,10 @@ pub async fn log_brute_job(job: &BruteJob) -> Result<(), String> {
 
     let activity = PentestActivity {
         id: new_id("act"),
-        timestamp: job.finished_at.clone().unwrap_or_else(|| job.started_at.clone()),
+        timestamp: job
+            .finished_at
+            .clone()
+            .unwrap_or_else(|| job.started_at.clone()),
         category: "credential".to_string(),
         kind: format!("{}_brute", job.kind),
         title: format!("{} brute — {}", job.kind.to_uppercase(), job.target),
@@ -264,7 +267,11 @@ pub async fn log_brute_job(job: &BruteJob) -> Result<(), String> {
             "result": job.result,
             "logs": job.logs.iter().rev().take(50).collect::<Vec<_>>(),
         }),
-        tags: vec!["credential".to_string(), "brute-force".to_string(), job.kind.clone()],
+        tags: vec![
+            "credential".to_string(),
+            "brute-force".to_string(),
+            job.kind.clone(),
+        ],
         engagement_id: None,
     };
     let _ = log_activity(activity).await?;
@@ -280,7 +287,10 @@ pub async fn log_attack_session(session: &AttackSession) -> Result<(), String> {
     let completed_steps = session.steps.iter().filter(|s| s.completed).count();
     let activity = PentestActivity {
         id: new_id("act"),
-        timestamp: session.end_time.clone().unwrap_or_else(|| session.start_time.clone()),
+        timestamp: session
+            .end_time
+            .clone()
+            .unwrap_or_else(|| session.start_time.clone()),
         category: "attack".to_string(),
         kind: "attack_lab".to_string(),
         title: format!("Attack Lab — {}", session.scenario_id),
@@ -341,17 +351,16 @@ pub async fn log_recon(result: &ReconResult) -> Result<PentestActivity, String> 
         kind: result.kind.clone(),
         title: format!("Recon — {} ({})", result.kind, result.target),
         target: result.target.clone(),
-        status: if result.success {
-            "success"
-        } else {
-            "failed"
-        }
-        .to_string(),
+        status: if result.success { "success" } else { "failed" }.to_string(),
         severity: severity.to_string(),
         summary: if result.findings.is_empty() {
             format!("{} recon completed", result.kind)
         } else {
-            format!("{} findings from {} recon", result.findings.len(), result.kind)
+            format!(
+                "{} findings from {} recon",
+                result.findings.len(),
+                result.kind
+            )
         },
         details: json!({
             "sourceId": format!("recon-{}-{}", result.kind, chrono::Utc::now().timestamp_millis()),
@@ -379,12 +388,7 @@ pub async fn log_user_enum(
         kind: format!("{kind}_enum"),
         title: format!("User enumeration — {target}"),
         target: target.to_string(),
-        status: if valid_count > 0 {
-            "success"
-        } else {
-            "info"
-        }
-        .to_string(),
+        status: if valid_count > 0 { "success" } else { "info" }.to_string(),
         severity: if valid_count > 0 { "high" } else { "info" }.to_string(),
         summary: format!("{valid_count} likely valid of {total} tested"),
         details: json!({
@@ -393,7 +397,11 @@ pub async fn log_user_enum(
             "totalTested": total,
             "results": results,
         }),
-        tags: vec!["credential".to_string(), "enumeration".to_string(), kind.to_string()],
+        tags: vec![
+            "credential".to_string(),
+            "enumeration".to_string(),
+            kind.to_string(),
+        ],
         engagement_id: None,
     };
     let _ = log_activity(activity).await?;
@@ -425,7 +433,9 @@ pub async fn log_manual_note(
     log_activity(activity).await
 }
 
-pub async fn log_enumeration(result: &crate::attacks::recon::ReconResult) -> Result<PentestActivity, String> {
+pub async fn log_enumeration(
+    result: &crate::attacks::recon::ReconResult,
+) -> Result<PentestActivity, String> {
     let severity = result
         .findings
         .iter()

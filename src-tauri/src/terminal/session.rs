@@ -1,4 +1,4 @@
-use crate::command::shell_async;
+use crate::command::elevate::{spawn_invocation, CommandInvocation, SecretRedactor};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -30,14 +30,15 @@ fn new_session_id() -> String {
     format!("{:x}", hasher.finish())
 }
 
-pub async fn start_session(command: String, final_command: String) -> Result<String, String> {
+pub async fn start_session(
+    command: String,
+    invocation: CommandInvocation,
+) -> Result<String, String> {
     let session_id = new_session_id();
-
-    let mut cmd = shell_async(&final_command);
-
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("Failed to spawn command: {e}"))?;
+    let crate::command::elevate::SpawnedCommand {
+        mut child,
+        redactor,
+    } = spawn_invocation(invocation).await?;
 
     let stdout = child.stdout.take().ok_or("Failed to get stdout")?;
     let stderr = child.stderr.take().ok_or("Failed to get stderr")?;
@@ -53,15 +54,19 @@ pub async fn start_session(command: String, final_command: String) -> Result<Str
         },
     );
 
-    spawn_output_reader(stdout, session_id.clone(), false);
-    spawn_output_reader(stderr, session_id.clone(), true);
+    spawn_output_reader(stdout, session_id.clone(), false, redactor.clone());
+    spawn_output_reader(stderr, session_id.clone(), true, redactor);
     spawn_completion_waiter(child, session_id.clone());
 
     Ok(session_id)
 }
 
-fn spawn_output_reader<R>(reader: R, session_id: String, is_stderr: bool)
-where
+fn spawn_output_reader<R>(
+    reader: R,
+    session_id: String,
+    is_stderr: bool,
+    redactor: Option<Arc<SecretRedactor>>,
+) where
     R: tokio::io::AsyncRead + Unpin + Send + 'static,
 {
     tokio::spawn(async move {
@@ -76,10 +81,14 @@ where
                     if output_line.is_empty() {
                         continue;
                     }
+                    let cleaned = match &redactor {
+                        Some(redactor) => redactor.apply(&output_line),
+                        None => output_line,
+                    };
                     let stored = if is_stderr {
-                        format!("[stderr] {output_line}")
+                        format!("[stderr] {cleaned}")
                     } else {
-                        output_line
+                        cleaned
                     };
                     if let Some(session) = SESSIONS.lock().await.get_mut(&session_id) {
                         session.output.push(stored);

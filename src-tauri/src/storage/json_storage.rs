@@ -3,7 +3,9 @@ use crate::commands::{AutoResponseSettings, ResponseActivity, ScanResult};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::PathBuf;
-use tokio::fs;
+use tokio::sync::OnceCell;
+
+static HARDEN_ONCE: OnceCell<()> = OnceCell::const_new();
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -44,8 +46,11 @@ pub async fn get_storage_dir() -> Result<PathBuf, String> {
         .map_err(|_| "Failed to get app data directory".to_string())?;
 
     let storage_dir = PathBuf::from(home).join(".fulgul");
-    fs::create_dir_all(&storage_dir).await
-        .map_err(|e| format!("Failed to create storage directory: {}", e))?;
+    crate::storage::secure::ensure_private_dir(&storage_dir).await?;
+    let harden_dir = storage_dir.clone();
+    HARDEN_ONCE
+        .get_or_try_init(|| async move { crate::storage::secure::harden_tree(&harden_dir).await })
+        .await?;
 
     Ok(storage_dir)
 }
@@ -65,18 +70,22 @@ pub async fn save_scan_result(scan: &ScanResult) -> Result<(), String> {
         os: scan.os.clone(),
         security_score: scan.security_score,
         security_grade: scan.security_grade.clone(),
-        vulnerabilities: scan.vulnerabilities.iter().map(|v| StoredVulnerability {
-            id: v.id.clone(),
-            title: v.title.clone(),
-            severity: v.severity.clone(),
-            description: v.description.clone(),
-            suggested_fix: v.remediation.clone(),
-            status: "pending".to_string(),
-            cve: v.cve.clone(),
-            affected_systems: v.affected_systems.clone(),
-            detected_at: v.detected_at.clone(),
-            remediation: v.remediation.clone(),
-        }).collect(),
+        vulnerabilities: scan
+            .vulnerabilities
+            .iter()
+            .map(|v| StoredVulnerability {
+                id: v.id.clone(),
+                title: v.title.clone(),
+                severity: v.severity.clone(),
+                description: v.description.clone(),
+                suggested_fix: v.remediation.clone(),
+                status: "pending".to_string(),
+                cve: v.cve.clone(),
+                affected_systems: v.affected_systems.clone(),
+                detected_at: v.detected_at.clone(),
+                remediation: v.remediation.clone(),
+            })
+            .collect(),
     };
 
     // Check if scan already exists, update it; otherwise add new
@@ -99,7 +108,8 @@ pub async fn save_scan_history(history: &[StoredScanResult]) -> Result<(), Strin
     let json = serde_json::to_string_pretty(history)
         .map_err(|e| format!("Failed to serialize scan history: {}", e))?;
 
-    fs::write(&path, json).await
+    crate::storage::secure::write_private(&path, &json)
+        .await
         .map_err(|e| format!("Failed to write scan history: {}", e))?;
 
     Ok(())
@@ -112,7 +122,8 @@ pub async fn load_scan_history() -> Result<Vec<StoredScanResult>, String> {
         return Ok(Vec::new());
     }
 
-    let content = fs::read_to_string(&path).await
+    let content = crate::storage::secure::read_private(&path)
+        .await
         .map_err(|e| format!("Failed to read scan history: {}", e))?;
 
     let history: Vec<StoredScanResult> = serde_json::from_str(&content)
@@ -238,11 +249,10 @@ pub async fn load_attack_sessions() -> Result<Vec<AttackSession>, String> {
     if !path.exists() {
         return Ok(Vec::new());
     }
-    let content = fs::read_to_string(&path)
+    let content = crate::storage::secure::read_private(&path)
         .await
         .map_err(|e| format!("Failed to read attack sessions: {e}"))?;
-    serde_json::from_str(&content)
-        .map_err(|e| format!("Failed to parse attack sessions: {e}"))
+    serde_json::from_str(&content).map_err(|e| format!("Failed to parse attack sessions: {e}"))
 }
 
 pub async fn save_attack_sessions(sessions: &[AttackSession]) -> Result<(), String> {
@@ -254,7 +264,7 @@ pub async fn save_attack_sessions(sessions: &[AttackSession]) -> Result<(), Stri
     }
     let json = serde_json::to_string_pretty(&list)
         .map_err(|e| format!("Failed to serialize attack sessions: {e}"))?;
-    fs::write(&path, json)
+    crate::storage::secure::write_private(&path, &json)
         .await
         .map_err(|e| format!("Failed to write attack sessions: {e}"))
 }
@@ -280,7 +290,7 @@ pub async fn load_auto_response_settings() -> Result<AutoResponseSettings, Strin
             quarantine_threshold: "high".to_string(),
         });
     }
-    let content = fs::read_to_string(&path)
+    let content = crate::storage::secure::read_private(&path)
         .await
         .map_err(|e| format!("Failed to read auto-response settings: {e}"))?;
     serde_json::from_str(&content)
@@ -291,7 +301,7 @@ pub async fn save_auto_response_settings(settings: &AutoResponseSettings) -> Res
     let path = auto_response_settings_path().await?;
     let json = serde_json::to_string_pretty(settings)
         .map_err(|e| format!("Failed to serialize settings: {e}"))?;
-    fs::write(&path, json)
+    crate::storage::secure::write_private(&path, &json)
         .await
         .map_err(|e| format!("Failed to write settings: {e}"))
 }
@@ -301,11 +311,10 @@ pub async fn load_response_activities() -> Result<Vec<ResponseActivity>, String>
     if !path.exists() {
         return Ok(Vec::new());
     }
-    let content = fs::read_to_string(&path)
+    let content = crate::storage::secure::read_private(&path)
         .await
         .map_err(|e| format!("Failed to read response activities: {e}"))?;
-    serde_json::from_str(&content)
-        .map_err(|e| format!("Failed to parse response activities: {e}"))
+    serde_json::from_str(&content).map_err(|e| format!("Failed to parse response activities: {e}"))
 }
 
 pub async fn save_response_activities(activities: &[ResponseActivity]) -> Result<(), String> {
@@ -316,7 +325,7 @@ pub async fn save_response_activities(activities: &[ResponseActivity]) -> Result
     }
     let json = serde_json::to_string_pretty(&list)
         .map_err(|e| format!("Failed to serialize activities: {e}"))?;
-    fs::write(&path, json)
+    crate::storage::secure::write_private(&path, &json)
         .await
         .map_err(|e| format!("Failed to write activities: {e}"))
 }
@@ -365,7 +374,10 @@ pub async fn search_security_data(query: &str) -> Result<Vec<SearchHit>, String>
             if vuln.title.to_lowercase().contains(&q)
                 || vuln.description.to_lowercase().contains(&q)
                 || vuln.severity.to_lowercase().contains(&q)
-                || vuln.cve.as_ref().is_some_and(|c| c.to_lowercase().contains(&q))
+                || vuln
+                    .cve
+                    .as_ref()
+                    .is_some_and(|c| c.to_lowercase().contains(&q))
             {
                 hits.push(SearchHit {
                     kind: "vulnerability".to_string(),
@@ -436,7 +448,8 @@ pub async fn build_security_report() -> Result<SecurityReport, String> {
         0
     };
 
-    let mut by_severity: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut by_severity: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::new();
     let mut total_vulnerabilities = 0usize;
     for scan in &history {
         for v in &scan.vulnerabilities {
@@ -454,4 +467,3 @@ pub async fn build_security_report() -> Result<SecurityReport, String> {
         recent_scans: history.into_iter().take(10).collect(),
     })
 }
-

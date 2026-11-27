@@ -168,8 +168,8 @@ async fn run_http_hydra(
     let pass_file = std::env::temp_dir().join(format!("fulgul-http-p-{job_id}.txt"));
     let user_path = user_file.display();
     let pass_path = pass_file.display();
-    let _ = tokio::fs::write(&user_file, usernames.join("\n")).await;
-    let _ = tokio::fs::write(&pass_file, passwords.join("\n")).await;
+    let _ = crate::storage::secure::write_private(&user_file, &usernames.join("\n")).await;
+    let _ = crate::storage::secure::write_private(&pass_file, &passwords.join("\n")).await;
 
     let form = format!(
         "{}:{}^:{}",

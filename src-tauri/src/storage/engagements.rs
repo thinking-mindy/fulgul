@@ -33,7 +33,7 @@ async fn engagements_dir() -> Result<PathBuf, String> {
     let dir = crate::storage::json_storage::get_storage_dir()
         .await?
         .join("engagements");
-    fs::create_dir_all(&dir)
+    crate::storage::secure::ensure_private_dir(&dir)
         .await
         .map_err(|e| format!("Failed to create engagements directory: {e}"))?;
     Ok(dir)
@@ -66,7 +66,7 @@ pub async fn list_engagements() -> Result<Vec<Engagement>, String> {
         if path.file_name().and_then(|n| n.to_str()) == Some(active_path()) {
             continue;
         }
-        let content = fs::read_to_string(&path)
+        let content = crate::storage::secure::read_private(&path)
             .await
             .map_err(|e| format!("Failed to read engagement: {e}"))?;
         if let Ok(eng) = serde_json::from_str::<Engagement>(&content) {
@@ -84,7 +84,7 @@ pub async fn get_engagement(id: &str) -> Result<Engagement, String> {
     if !path.exists() {
         return Err("Engagement not found".to_string());
     }
-    let content = fs::read_to_string(&path)
+    let content = crate::storage::secure::read_private(&path)
         .await
         .map_err(|e| format!("Failed to read engagement: {e}"))?;
     serde_json::from_str(&content).map_err(|e| format!("Failed to parse engagement: {e}"))
@@ -95,7 +95,7 @@ async fn save_engagement(engagement: &Engagement) -> Result<(), String> {
     let path = dir.join(format!("{}.json", engagement.id));
     let content = serde_json::to_string_pretty(engagement)
         .map_err(|e| format!("Failed to serialize engagement: {e}"))?;
-    fs::write(&path, content)
+    crate::storage::secure::write_private(&path, &content)
         .await
         .map_err(|e| format!("Failed to write engagement: {e}"))
 }
@@ -160,13 +160,15 @@ pub async fn get_active_engagement() -> Result<ActiveEngagement, String> {
     if !path.exists() {
         return Ok(ActiveEngagement::default());
     }
-    let content = fs::read_to_string(&path)
+    let content = crate::storage::secure::read_private(&path)
         .await
         .map_err(|e| format!("Failed to read active engagement: {e}"))?;
     serde_json::from_str(&content).map_err(|e| format!("Failed to parse active engagement: {e}"))
 }
 
-pub async fn set_active_engagement(engagement_id: Option<String>) -> Result<ActiveEngagement, String> {
+pub async fn set_active_engagement(
+    engagement_id: Option<String>,
+) -> Result<ActiveEngagement, String> {
     if let Some(ref id) = engagement_id {
         let _ = get_engagement(id).await?;
     }
@@ -175,7 +177,7 @@ pub async fn set_active_engagement(engagement_id: Option<String>) -> Result<Acti
     let path = storage.join(active_path());
     let content = serde_json::to_string_pretty(&active)
         .map_err(|e| format!("Failed to serialize active engagement: {e}"))?;
-    fs::write(&path, content)
+    crate::storage::secure::write_private(&path, &content)
         .await
         .map_err(|e| format!("Failed to write active engagement: {e}"))?;
     Ok(active)

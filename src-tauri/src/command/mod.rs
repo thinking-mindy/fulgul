@@ -1,5 +1,7 @@
 //! Silent subprocess execution — stdout/stderr captured in Rust, no console windows.
 
+pub mod elevate;
+
 use std::process::{Command as SyncCommand, Output, Stdio};
 use tokio::process::Command as AsyncCommand;
 use tokio::time::{timeout, Duration};

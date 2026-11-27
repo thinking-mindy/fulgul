@@ -42,8 +42,9 @@ let lineId = 0;
 const nextId = () => ++lineId;
 
 const WELCOME: TerminalLine[] = [
-  { id: nextId(), kind: 'banner', text: 'Fulgul Security Shell v1.0.5' },
+  { id: nextId(), kind: 'banner', text: 'Fulgul Security Shell v1.0.6' },
   { id: nextId(), kind: 'dim', text: 'Authorized testing only. Commands run on this host (120s timeout).' },
+  { id: nextId(), kind: 'dim', text: 'Sudo passwords are not accepted here. Hardening prompts send them on stdin only.' },
   { id: nextId(), kind: 'dim', text: "Type 'help' for shortcuts · ↑↓ history · Ctrl+L clear" },
   { id: nextId(), kind: 'output', text: '' },
 ];
@@ -138,6 +139,7 @@ export default function TerminalPage() {
     pushLine({ kind: 'dim', text: '  help    — show this message' });
     pushLine({ kind: 'dim', text: '  clear   — reset the screen' });
     pushLine({ kind: 'dim', text: '  exit    — close session message' });
+    pushLine({ kind: 'dim', text: 'Sudo from this shell is not given a password. Use a hardening action when elevation is required.' });
   }, [pushLine]);
 
   const pollOutput = async (sessionId: string) => {

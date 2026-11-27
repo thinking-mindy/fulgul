@@ -31,7 +31,7 @@ async fn reports_dir() -> Result<PathBuf, String> {
     let dir = crate::storage::json_storage::get_storage_dir()
         .await?
         .join("reports");
-    fs::create_dir_all(&dir)
+    crate::storage::secure::ensure_private_dir(&dir)
         .await
         .map_err(|e| format!("Failed to create reports directory: {e}"))?;
     Ok(dir)
@@ -46,7 +46,7 @@ async fn save_report_file(report: &PentestReport) -> Result<(), String> {
     let path = dir.join(format!("{}.json", report.id));
     let content = serde_json::to_string_pretty(report)
         .map_err(|e| format!("Failed to serialize report: {e}"))?;
-    fs::write(&path, content)
+    crate::storage::secure::write_private(&path, &content)
         .await
         .map_err(|e| format!("Failed to write report: {e}"))
 }
@@ -67,7 +67,7 @@ pub async fn list_reports() -> Result<Vec<PentestReport>, String> {
         if path.extension().and_then(|e| e.to_str()) != Some("json") {
             continue;
         }
-        let content = fs::read_to_string(&path)
+        let content = crate::storage::secure::read_private(&path)
             .await
             .map_err(|e| format!("Failed to read report: {e}"))?;
         if let Ok(report) = serde_json::from_str::<PentestReport>(&content) {
@@ -85,7 +85,7 @@ pub async fn get_report(id: &str) -> Result<PentestReport, String> {
     if !path.exists() {
         return Err("Report not found".to_string());
     }
-    let content = fs::read_to_string(&path)
+    let content = crate::storage::secure::read_private(&path)
         .await
         .map_err(|e| format!("Failed to read report: {e}"))?;
     serde_json::from_str(&content).map_err(|e| format!("Failed to parse report: {e}"))
@@ -177,7 +177,11 @@ fn render_activity_section(activity: &PentestActivity, visible: bool) -> String 
     section.push_str(&format!("- **When:** {}\n", activity.timestamp));
     section.push_str(&format!("\n{}\n", activity.summary));
 
-    if let Some(vulns) = activity.details.get("vulnerabilities").and_then(|v| v.as_array()) {
+    if let Some(vulns) = activity
+        .details
+        .get("vulnerabilities")
+        .and_then(|v| v.as_array())
+    {
         if !vulns.is_empty() {
             section.push_str("\n### Findings\n\n");
             for v in vulns.iter().take(20) {
@@ -314,7 +318,10 @@ pub async fn generate_markdown(report_id: &str) -> Result<String, String> {
     }
 
     if !report.executive_summary.is_empty() {
-        md.push_str(&format!("## Executive Summary\n\n{}\n\n", report.executive_summary));
+        md.push_str(&format!(
+            "## Executive Summary\n\n{}\n\n",
+            report.executive_summary
+        ));
     }
 
     md.push_str("## Activity Log\n\n");
@@ -426,12 +433,7 @@ pub async fn generate_pdf(report_id: &str) -> Result<Vec<u8>, String> {
         None => None,
     };
 
-    let (doc, page1, layer1) = PdfDocument::new(
-        &report.title,
-        Mm(210.0),
-        Mm(297.0),
-        "Layer 1",
-    );
+    let (doc, page1, layer1) = PdfDocument::new(&report.title, Mm(210.0), Mm(297.0), "Layer 1");
     let font_bold = doc
         .add_builtin_font(BuiltinFont::HelveticaBold)
         .map_err(|e| format!("PDF font error: {e}"))?;
@@ -447,10 +449,10 @@ pub async fn generate_pdf(report_id: &str) -> Result<Vec<u8>, String> {
     let page_bottom = 20.0_f32;
 
     let ensure_space = |doc: &PdfDocumentReference,
-                            page: &mut PdfPageIndex,
-                            layer: &mut PdfLayerIndex,
-                            y: &mut f32,
-                            needed: f32| {
+                        page: &mut PdfPageIndex,
+                        layer: &mut PdfLayerIndex,
+                        y: &mut f32,
+                        needed: f32| {
         if *y - needed < page_bottom {
             let (new_page, new_layer) = doc.add_page(Mm(210.0), Mm(297.0), "Layer 1");
             *page = new_page;
@@ -459,21 +461,20 @@ pub async fn generate_pdf(report_id: &str) -> Result<Vec<u8>, String> {
         }
     };
 
-    let write_line =
-        |doc: &PdfDocumentReference,
-         page: &mut PdfPageIndex,
-         layer: &mut PdfLayerIndex,
-         y: &mut f32,
-         text: &str,
-         size: f32,
-         bold: bool| {
-            ensure_space(doc, page, layer, y, line_h + 2.0);
-            let layer_ref = doc.get_page(*page).get_layer(*layer);
-            let f = if bold { &font_bold } else { &font };
-            let clipped: String = text.chars().take(110).collect();
-            layer_ref.use_text(&clipped, size, Mm(margin), Mm(*y), f);
-            *y -= line_h + (size - 10.0) * 0.3;
-        };
+    let write_line = |doc: &PdfDocumentReference,
+                      page: &mut PdfPageIndex,
+                      layer: &mut PdfLayerIndex,
+                      y: &mut f32,
+                      text: &str,
+                      size: f32,
+                      bold: bool| {
+        ensure_space(doc, page, layer, y, line_h + 2.0);
+        let layer_ref = doc.get_page(*page).get_layer(*layer);
+        let f = if bold { &font_bold } else { &font };
+        let clipped: String = text.chars().take(110).collect();
+        layer_ref.use_text(&clipped, size, Mm(margin), Mm(*y), f);
+        *y -= line_h + (size - 10.0) * 0.3;
+    };
 
     write_line(
         &doc,

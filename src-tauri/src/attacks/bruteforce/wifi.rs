@@ -289,7 +289,7 @@ async fn run_wifi_job_windows(
 
         let profile_path = std::env::temp_dir().join(format!("fulgul-wifi-{job_id}.xml"));
         let xml = windows_wifi_profile_xml(ssid, pass);
-        if tokio::fs::write(&profile_path, &xml).await.is_err() {
+        if crate::storage::secure::write_private(&profile_path, &xml).await.is_err() {
             continue;
         }
 

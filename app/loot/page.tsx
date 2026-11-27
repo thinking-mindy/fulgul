@@ -19,6 +19,9 @@ import {
 import InventoryIcon from '@mui/icons-material/Inventory';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
+import LockIcon from '@mui/icons-material/Lock';
+import VisibilityIcon from '@mui/icons-material/Visibility';
+import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import { invoke } from '@tauri-apps/api/core';
 import PageHeader from '../../components/ui/PageHeader';
 import StatCard from '../../components/ui/StatCard';
@@ -27,11 +30,14 @@ import WorkspaceBar from '../../components/pentest/WorkspaceBar';
 import type { LootItem } from '../../types/tauri';
 
 const KINDS = ['credential', 'flag', 'hash', 'token', 'shell', 'note', 'file'];
+const SECRET_KINDS = new Set(['credential', 'flag', 'hash', 'token']);
 
 export default function LootPage() {
   const [items, setItems] = useState<LootItem[]>([]);
   const [form, setForm] = useState({ kind: 'credential', title: '', value: '', target: '', notes: '' });
   const [error, setError] = useState<string | null>(null);
+  const [showValue, setShowValue] = useState(false);
+  const [revealed, setRevealed] = useState<Record<string, boolean>>({});
 
   const load = async () => {
     const list = await invoke<LootItem[]>('list_loot', { engagementId: null, kind: null, limit: 200 });
@@ -72,9 +78,12 @@ export default function LootPage() {
       <PageHeader
         eyebrow="Phase 6 · Post-exploitation"
         title="Loot vault"
-        subtitle="Credentials, flags, and hashes — auto-captured or added manually."
+        subtitle="Credentials, flags, and hashes stay on this machine. Values are owner-only and are not copied into the index."
       />
       <WorkspaceBar />
+      <Alert severity="info" icon={<LockIcon fontSize="inherit" />} sx={{ mb: 2, borderRadius: 2 }}>
+        Vault files are stored under your home directory as owner-read/write only. Secret values live in each record, not in the searchable index.
+      </Alert>
       {error && (
         <Alert severity="error" sx={{ mb: 2, borderRadius: 2 }} onClose={() => setError(null)}>
           {error}
@@ -124,9 +133,29 @@ export default function LootPage() {
                 value={form.value}
                 onChange={(e) => setForm({ ...form, value: e.target.value })}
                 fullWidth
-                multiline
-                rows={2}
+                multiline={!SECRET_KINDS.has(form.kind)}
+                rows={SECRET_KINDS.has(form.kind) ? undefined : 2}
                 size="small"
+                type={SECRET_KINDS.has(form.kind) && !showValue ? 'password' : 'text'}
+                autoComplete="off"
+                spellCheck={false}
+                helperText="Stored in the private record only."
+                InputProps={
+                  SECRET_KINDS.has(form.kind)
+                    ? {
+                        endAdornment: (
+                          <IconButton
+                            size="small"
+                            edge="end"
+                            aria-label={showValue ? 'Hide value' : 'Show value'}
+                            onClick={() => setShowValue((current) => !current)}
+                          >
+                            {showValue ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
+                          </IconButton>
+                        ),
+                      }
+                    : undefined
+                }
               />
               <TextField
                 label="Target"
@@ -189,12 +218,32 @@ export default function LootPage() {
                           )}
                         </Stack>
                         <Typography sx={{ fontWeight: 700 }}>{item.title}</Typography>
-                        <Typography
-                          variant="body2"
-                          sx={{ fontFamily: 'monospace', wordBreak: 'break-all' }}
-                        >
-                          {item.value}
-                        </Typography>
+                        <Stack direction="row" spacing={0.5} alignItems="center" sx={{ my: 0.25 }}>
+                          <Typography
+                            variant="body2"
+                            sx={{ fontFamily: 'monospace', wordBreak: 'break-all', flex: 1 }}
+                          >
+                            {revealed[item.id] ? item.value : '••••••••'}
+                          </Typography>
+                          <IconButton
+                            size="small"
+                            aria-label={revealed[item.id] ? 'Hide secret' : 'Reveal secret'}
+                            onClick={() =>
+                              setRevealed((current) => ({ ...current, [item.id]: !current[item.id] }))
+                            }
+                          >
+                            {revealed[item.id] ? (
+                              <VisibilityOffIcon fontSize="small" />
+                            ) : (
+                              <VisibilityIcon fontSize="small" />
+                            )}
+                          </IconButton>
+                        </Stack>
+                        {revealed[item.id] && item.notes && (
+                          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                            {item.notes}
+                          </Typography>
+                        )}
                         <Typography variant="caption" color="text.secondary">
                           {item.target} · {new Date(item.capturedAt).toLocaleString()}
                         </Typography>

@@ -1,4 +1,6 @@
-use super::jobs::{finish_job, log_job, register_job, should_stop, update_progress, BruteJobResult};
+use super::jobs::{
+    finish_job, log_job, register_job, should_stop, update_progress, BruteJobResult,
+};
 use super::shell::{command_exists, run_timed_shell};
 use super::wordlists::load_wordlist_lines;
 use serde::{Deserialize, Serialize};
@@ -176,8 +178,8 @@ async fn run_ssh_hydra(
     let user_path = user_file.display();
     let pass_path = pass_file.display();
     let out_path = out_file.display();
-    let _ = tokio::fs::write(&user_file, usernames.join("\n")).await;
-    let _ = tokio::fs::write(&pass_file, passwords.join("\n")).await;
+    let _ = crate::storage::secure::write_private(&user_file, &usernames.join("\n")).await;
+    let _ = crate::storage::secure::write_private(&pass_file, &passwords.join("\n")).await;
 
     let threads = params.threads.unwrap_or(4).min(8);
     let cmd = format!(
@@ -186,14 +188,19 @@ async fn run_ssh_hydra(
         params.host, params.port
     );
 
-    log_job(job_id, &format!("Running: hydra → {}:{}", params.host, params.port)).await;
+    log_job(
+        job_id,
+        &format!("Running: hydra → {}:{}", params.host, params.port),
+    )
+    .await;
 
     let hydra_handle = tokio::spawn(async move { run_timed_shell(&cmd, 600).await });
 
     let mut tried = 0u32;
     while !hydra_handle.is_finished() {
         if should_stop(&stop, job_id).await {
-            let _ = run_timed_shell(&format!("pkill -f 'fulgul-hydra-{job_id}' 2>/dev/null"), 3).await;
+            let _ =
+                run_timed_shell(&format!("pkill -f 'fulgul-hydra-{job_id}' 2>/dev/null"), 3).await;
             finish_job(job_id, "stopped", None).await;
             cleanup_temp(&user_file, &pass_file, &out_file).await;
             return;
@@ -203,8 +210,16 @@ async fn run_ssh_hydra(
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
 
-    let output = hydra_handle.await.ok().and_then(|r| r.ok()).unwrap_or_default();
-    log_job(job_id, &output.lines().take(5).collect::<Vec<_>>().join("\n")).await;
+    let output = hydra_handle
+        .await
+        .ok()
+        .and_then(|r| r.ok())
+        .unwrap_or_default();
+    log_job(
+        job_id,
+        &output.lines().take(5).collect::<Vec<_>>().join("\n"),
+    )
+    .await;
 
     if let Ok(content) = tokio::fs::read_to_string(&out_file).await {
         for line in content.lines() {
@@ -220,7 +235,10 @@ async fn run_ssh_hydra(
                         credential: Some(line.to_string()),
                         username: user.clone(),
                         password: pass.clone(),
-                        message: format!("SSH credentials found on {}:{}", params.host, params.port),
+                        message: format!(
+                            "SSH credentials found on {}:{}",
+                            params.host, params.port
+                        ),
                     }),
                 )
                 .await;
@@ -299,6 +317,7 @@ async fn run_ssh_manual(
             tried += 1;
             update_progress(job_id, tried, total, &format!("{user}:{pass}")).await;
 
+            let mut secret_file: Option<PathBuf> = None;
             let cmd = if has_plink {
                 format!(
                     "plink -batch -pw \"{}\" -P {} {}@{} echo FULGUL_OK 2>&1",
@@ -308,10 +327,20 @@ async fn run_ssh_manual(
                     params.host
                 )
             } else if has_sshpass {
-                let esc_pass = pass.replace('\'', "'\\''");
+                let pass_file =
+                    std::env::temp_dir().join(format!("fulgul-sshpass-{job_id}-{tried}.txt"));
+                if crate::storage::secure::write_private(&pass_file, pass)
+                    .await
+                    .is_err()
+                {
+                    let _ = std::fs::remove_file(&pass_file);
+                    continue;
+                }
+                secret_file = Some(pass_file.clone());
+                let pass_path = pass_file.display().to_string().replace('\'', "'\\''");
                 let esc_user = user.replace('\'', "'\\''");
                 format!(
-                    "sshpass -p '{esc_pass}' ssh -o StrictHostKeyChecking=no -o ConnectTimeout=4 \
+                    "sshpass -f '{pass_path}' ssh -o StrictHostKeyChecking=no -o ConnectTimeout=4 \
                      -o PreferredAuthentications=password -o PubkeyAuthentication=no \
                      -p {} '{esc_user}@{}' 'echo FULGUL_OK' 2>&1",
                     params.port, params.host
@@ -324,7 +353,11 @@ async fn run_ssh_manual(
                 )
             };
 
-            match run_timed_shell(&cmd, 8).await {
+            let outcome = run_timed_shell(&cmd, 8).await;
+            if let Some(path) = secret_file.take() {
+                let _ = std::fs::remove_file(path);
+            }
+            match outcome {
                 Ok(out) if out.contains("FULGUL_OK") => {
                     log_job(job_id, &format!("✓ Valid: {user} / {pass}")).await;
                     finish_job(

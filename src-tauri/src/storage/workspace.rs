@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use tokio::fs;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -66,7 +65,7 @@ pub async fn load_workspace() -> Result<PentestWorkspace, String> {
     if !path.exists() {
         return Ok(PentestWorkspace::default());
     }
-    let content = fs::read_to_string(&path)
+    let content = crate::storage::secure::read_private(&path)
         .await
         .map_err(|e| format!("Failed to read workspace: {e}"))?;
     serde_json::from_str(&content).map_err(|e| format!("Failed to parse workspace: {e}"))
@@ -76,7 +75,7 @@ pub async fn save_workspace(workspace: &PentestWorkspace) -> Result<(), String> 
     let path = workspace_path().await?;
     let content = serde_json::to_string_pretty(workspace)
         .map_err(|e| format!("Failed to serialize workspace: {e}"))?;
-    fs::write(&path, content)
+    crate::storage::secure::write_private(&path, &content)
         .await
         .map_err(|e| format!("Failed to write workspace: {e}"))
 }
@@ -103,7 +102,8 @@ pub async fn set_primary_target(target: String) -> Result<PentestWorkspace, Stri
 
 pub async fn set_phase_status(phase: &str, status: &str) -> Result<PentestWorkspace, String> {
     let mut ws = get_workspace().await?;
-    ws.phase_status.insert(phase.to_string(), status.to_string());
+    ws.phase_status
+        .insert(phase.to_string(), status.to_string());
     update_workspace(ws).await
 }
 
@@ -179,7 +179,9 @@ pub async fn add_or_update_target(
     update_workspace(ws).await
 }
 
-pub async fn sync_engagement_to_workspace(engagement_id: Option<String>) -> Result<PentestWorkspace, String> {
+pub async fn sync_engagement_to_workspace(
+    engagement_id: Option<String>,
+) -> Result<PentestWorkspace, String> {
     let mut ws = get_workspace().await?;
     ws.engagement_id = engagement_id;
     if let Some(ref id) = ws.engagement_id {
@@ -221,7 +223,12 @@ pub async fn ingest_recon(result: &crate::attacks::recon::ReconResult) -> Result
             add_url(&result.target).await?;
         }
         "ssl" | "banner" => {
-            let host = result.target.split(':').next().unwrap_or(&result.target).to_string();
+            let host = result
+                .target
+                .split(':')
+                .next()
+                .unwrap_or(&result.target)
+                .to_string();
             add_or_update_target(&host, vec![], vec![], &result.kind, "").await?;
         }
         _ => {}
